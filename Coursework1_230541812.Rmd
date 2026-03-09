@@ -1,0 +1,162 @@
+---
+title: "Forecasting Atmospheric co2 with Meta Prophet"
+subtitle: "Coursework 1 230541812" 
+author: "Jhonpreet Sachdev" 
+date: "Spring term 2025" 
+output: 
+  html_document:
+    toc: true
+    toc_float: true
+    theme: spacelab 
+    highlight: tango
+---
+
+## Introduction
+
+This project explores the co2 Time series and applies the Prophet forecasting model by Meta. The aim of this project is to study the trend and seasonality of co2 data.
+
+```{r setup, message=FALSE, warning=FALSE}
+library(prophet)
+library(zoo)
+library(ggplot2)
+```
+
+## The Dataset
+
+```{r load-data}
+data(co2)
+```
+
+The "co2" data set is a built in R time series containing monthly atmospheric carbon dioxide measurements. It is a useful example because it shows a long-run trend and areas of seasonality.
+
+## Exploratory Analysis
+
+```{r plot-original}
+plot(co2, main = "Monthly Atmospheric co2", ylab = "co2", xlab = "Time")
+```
+
+In the plot it is clearly visible that there is a long term upward trend, suggesting that co2 levels in the atmosphere have been consistently rising. In the graph it is also clear that there is repeated seasonality, showing that within the year there are also more repeated trends.
+
+## Preparing the data for Prophet
+
+```{r prepare-data}
+co2_dataframe <- data.frame(
+  ds = as.Date(as.yearmon(time(co2))),
+  y = as.numeric(co2)
+)
+
+head(co2_dataframe)
+```
+
+Prophet requires the data to be stored in a data frame which contains two columns, called "ds" and "y". The columns represent dates and the observed values respectively.
+
+```{r ggplot-series}
+ggplot(co2_dataframe, aes(x = ds, y = y)) +
+  geom_line() +
+  labs(
+    title = "Monthly Atmospheric co2 Concentration",
+    x = "Date",
+    y = "co2"
+  )
+```
+
+## A Simple Trend
+
+```{r linear-trend}
+co2_dataframe$time_index <- 1:nrow(co2_dataframe)
+
+linear_trend_model <- lm(y ~ time_index, data = co2_dataframe)
+summary(linear_trend_model)
+```
+
+A simple linear regression was fitted to get a basic measure of overall upward movement in the series. This was simply done just to confirm that the long run trend is positive.
+
+## Baseline Prophet Model
+
+```{r fit-prophet}
+baseline_prophet_model <- prophet(co2_dataframe)
+```
+
+A baseline Prophet model was fitted to the data. This model is suitable because it has been designed for time series with a trend and seasonality, which this data contains.
+
+```{r future-dates}
+future_dates <- make_future_dataframe(
+  baseline_prophet_model,
+  periods = 24,
+  freq = "month"
+)
+
+tail(future_dates)
+```
+
+Future dates (24 months) were added, so that the model could produce a two- year forecast.
+
+```{r make-forecast}
+baseline_forecast <- predict(baseline_prophet_model, future_dates)
+
+tail(baseline_forecast[, c("ds", "yhat", "yhat_lower", "yhat_upper")])
+```
+
+The forecast includes a central prediction ("yhat"), as well as upper and lower uncertainty bounds.
+
+## Forecast Results
+
+```{r forecast-plot}
+plot(baseline_prophet_model, baseline_forecast)
+```
+
+The forecast clearly shows that co2 levels are predicted to continue to rise. The forecast also preserves seasonality showing, the regular trends.
+
+```{r components-plot, warning=FALSE}
+prophet_plot_components(baseline_prophet_model, baseline_forecast)
+```
+
+The components plot separate the estimated long term trend from the seasonal effects.This shows that there is a clear strong upward trend and yearly fluctuations
+
+## Alternative Specification: Log Transformed series.
+
+```{r log-model}
+log_co2_dataframe <- co2_dataframe
+log_co2_dataframe$y <- log(log_co2_dataframe$y)
+
+log_prophet_model <- prophet(log_co2_dataframe)
+
+log_future_dates <- make_future_dataframe(
+  log_prophet_model,
+  periods = 24,
+  freq = "month"
+)
+
+log_forecast <- predict(log_prophet_model, log_future_dates)
+
+log_forecast$yhat_original_scale <- exp(log_forecast$yhat)
+log_forecast$yhat_lower_original_scale <- exp(log_forecast$yhat_lower)
+log_forecast$yhat_upper_original_scale <- exp(log_forecast$yhat_upper)
+
+tail(log_forecast[, c("ds", "yhat_original_scale", "yhat_lower_original_scale", "yhat_upper_original_scale")])
+```
+
+For comparison, the model was also fitted to a log transformed series. The benefit of doing this is so that the model can work with relative changes rather than absolute changes. We then convert back to the original scale to interpret
+
+## Comparison Of The Forecasts
+
+```{r compare-forecasts}
+baseline_tail <- tail(baseline_forecast[, c("ds", "yhat")], 12)
+log_tail <- tail(log_forecast[, c("ds", "yhat_original_scale")], 12)
+
+comparison_table <- merge(
+  baseline_tail,
+  log_tail,
+  by = "ds"
+)
+
+colnames(comparison_table) <- c("Date", "Baseline_Forecast", "Log_Model_Forecast")
+
+comparison_table
+```
+
+Both models produce similar findings: there is a strong upwards projection and the seasonality is retained in both
+
+## Conclusion
+
+This project applied Meta's Prophet forecasting model to the "co2" time series. The explanatory analysis showed two key features in the model, a strong upward trend and a clear seasonal pattern which repeats yearly. The long term upward trend can be attributed to the consistent increase in use of fossil fuels for production over time. Whereas, the seasonality can be attributed to different consumption patterns over the year, i.e more power generated in winter months and natural plant growth cycles, where plants absorb more co2 during certain periods of the year and less during others. The Prophet model successfully captured the long term upward growth of the data set and also the seasonality. The forecast suggests that the atmospheric co2 level are likely to continue to rise over time and that seasonality will remain. In some cases the model can produce negative values in the lower forecast bounds. This occurs because Prophet models the series using additive components for trend and seasonality and does not impose a strict non-negativity constraint. As a result , the uncertainty intervals may occasionally extend below zero even though the actual variable cannot realistically be negative. These values should therefore be interpreted as reflecting uncertainty in the forecast rather than realistic predictions. Overall, this analysis demonstrates how Prophet is a useful tool in analyzing and forecasting time series with strong trends and seasonal patterns.
